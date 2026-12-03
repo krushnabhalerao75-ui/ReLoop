@@ -1,0 +1,6 @@
+{
+  "name": "ReLoop — MET IOM Campus Reuse Marketplace",
+  "description": "Verified campus-only student reuse marketplace for MET Institute of Management with manual ID verification, moderated listings and bundles, single-buyer acceptance, and dual-confirmed in-person handovers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
