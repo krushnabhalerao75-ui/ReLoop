@@ -2,78 +2,22 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
-  AnalyticsEvent,
   AuditLog,
   Category,
   Handover,
-  InstituteConfig,
   Listing,
   ListingRequest,
   NotificationItem,
-  OutboxEvent,
-  PublicUser,
   Report,
   Review,
-  UserRole,
-  VerificationStatus,
-  VerificationSubmission,
-} from '../src/types/reloop.ts';
-import { DEFAULT_PILOT_TENANT_ID, ensureDirExists, hashPassword } from './security.ts';
+} from '../../src/types/reloop.ts';
+import { DEFAULT_INSTITUTE_CONFIG, DEFAULT_PILOT_TENANT_ID } from '../constants/domain.ts';
+import { hashPassword } from '../utils/crypto.ts';
+import { ensureDirExists } from '../utils/fileSecurity.ts';
+import type { ReloopDatabase, StoredUser, StoredVerification } from './types.ts';
 
-export interface StoredUser {
-  id: string;
-  tenantId: string;
-  fullName: string;
-  enrolmentNumber: string;
-  email: string;
-  programBatch: string;
-  role: UserRole;
-  passwordHash: string;
-  verificationStatus: VerificationStatus;
-  isBlocked: boolean;
-  blockReason: string | null;
-  preferredSpot: string;
-  bio: string;
-  isDemo: boolean;
-  createdAt: string;
-}
+export const DEFAULT_DATA_DIR = path.resolve(process.cwd(), 'data');
 
-export interface StoredVerification extends VerificationSubmission {
-  idImageFilename: string | null;
-}
-
-export interface StoredFavorite {
-  id: string;
-  tenantId: string;
-  userId: string;
-  listingId: string;
-  createdAt: string;
-}
-
-export interface ReloopDatabase {
-  institute: InstituteConfig;
-  adminCredentialHash: string | null;
-  users: StoredUser[];
-  verifications: StoredVerification[];
-  categories: Category[];
-  listings: Listing[];
-  favorites: StoredFavorite[];
-  requests: ListingRequest[];
-  handovers: Handover[];
-  reviews: Review[];
-  reports: Report[];
-  notifications: NotificationItem[];
-  auditLogs: AuditLog[];
-  analyticsEvents: AnalyticsEvent[];
-  outbox: OutboxEvent[];
-}
-
-export const DATA_DIR = path.resolve(process.cwd(), 'data');
-export const DB_PATH = path.resolve(DATA_DIR, 'reloop-db.json');
-export const PRIVATE_IDS_DIR = path.resolve(DATA_DIR, 'private-ids');
-export const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
-
-// Hotlinked high-resolution photography from the approved design screens
 const IMG_TEXTBOOK_BUNDLE =
   'https://lh3.googleusercontent.com/aida/ALJJyrDWj5KYFAdyHoDaens8HARUBVBHHae_FS0TyjI6M4qKGk--NIvL3ngm_NOfBOJCt8Td8w_UNCZ_ZiKtW1juXLn8x4ygSlAa_hd05no67-Cafd-hZuU5q1wyMD7sUchtw3DQ6v3t5ZI5Tv6WY4299JiJRNs_c0RloN1ZcUuSercEM-eGFNBN6w91D3PRj4RABYvr_47G63cNb8FrvGizJ-cFGv9xdwrM1qAl2uhlVVjjaI4MTLEtFVIAxfi5j1n4Zw';
 const IMG_DESK_LAMP =
@@ -91,13 +35,7 @@ const IMG_BACKPACK =
 const IMG_HEADPHONES =
   'https://lh3.googleusercontent.com/aida/ALJJyrD5xWxBjp0xmnBKr03tBqEYB1ZwYf3TbkgkB19zUPtUgJ2JmG7iCketoyKPWB7lanQWDXWFktswY-yChSCss6tUEsZJNPJDYKJrhaCfzpDNEH5XYHRz2vRkGZqEFrs4YPNvMp_hcoAPqFR8-Buj0iUfmVygJXvZzBHyJ6Iknx3FV_zLGsVCa_UNCZR17pbwb5ZI4ISmaEOxft0y5zlRaCVE525n6qIuZ-JeetYNyvJVz3sWpe3BN4UnT94';
 
-// Create a minimal valid 1x1 teal-tinted PNG for demo private ID placeholders if needed,
-// or a clean 320x180 uncompressed PNG generated purely in Node bytes
-function createDemoIdCardPng(labelSeed: number): Buffer {
-  // Minimal valid 2x2 PNG with CRC32 so magic-byte & image display checks pass cleanly
-  // Actually let's build a real 240x140 RGB PNG using zlib.deflateSync!
-  // Keeping it self-contained in Node built-ins (no external image libs needed).
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+function createDemoIdCardPng(): Buffer {
   return Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAMgAAABwCAIAAADj93nZAAAACXBIWXMAAAsTAAALEwEAmpwYAAAA' +
       'QElEQVR4nO3BMQEAAADCoPVPbQ0PoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
@@ -106,31 +44,32 @@ function createDemoIdCardPng(labelSeed: number): Buffer {
   );
 }
 
-function seedInitialDatabase(): ReloopDatabase {
+export function ensureDemoIdFiles(privateIdsDir: string): void {
+  ensureDirExists(privateIdsDir);
+  const demoPng = createDemoIdCardPng();
+  for (const filename of ['demo_id_tanvi.png', 'demo_id_omkar.png', 'demo_id_riya.png']) {
+    const filePath = path.join(privateIdsDir, filename);
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, demoPng);
+    }
+  }
+}
+
+export function buildSeedDatabase(
+  tenantId = DEFAULT_PILOT_TENANT_ID,
+  privateIdsDir = path.join(DEFAULT_DATA_DIR, 'private-ids')
+): ReloopDatabase {
   const now = Date.now();
   const hoursAgo = (h: number) => new Date(now - h * 3600_000).toISOString();
   const daysAgo = (d: number) => new Date(now - d * 86400_000).toISOString();
 
-  ensureDirExists(PRIVATE_IDS_DIR);
-  ensureDirExists(UPLOADS_DIR);
+  ensureDemoIdFiles(privateIdsDir);
 
-  const demoIdFile1 = 'demo_id_tanvi.png';
-  const demoIdFile2 = 'demo_id_omkar.png';
-  const demoIdFile3 = 'demo_id_riya.png';
-  const demoPng = createDemoIdCardPng(1);
-  fs.writeFileSync(path.join(PRIVATE_IDS_DIR, demoIdFile1), demoPng);
-  fs.writeFileSync(path.join(PRIVATE_IDS_DIR, demoIdFile2), demoPng);
-  fs.writeFileSync(path.join(PRIVATE_IDS_DIR, demoIdFile3), demoPng);
-
-  // Demo accounts use a non-login placeholder hash and are authenticated strictly via /api/auth/demo-login
-  // when isDemo === true (never used for real user or admin accounts).
   const demoLockedHash = hashPassword(crypto.randomBytes(24).toString('hex'));
 
-  const t = DEFAULT_PILOT_TENANT_ID;
   const users = ([
     {
       id: 'usr-priya',
-      tenantId: t,
       fullName: 'Priya Deshmukh',
       enrolmentNumber: 'MET-2025-MBA-0104',
       email: 'priya.deshmukh@met.edu',
@@ -337,12 +276,11 @@ function seedInitialDatabase(): ReloopDatabase {
       isDemo: true,
       createdAt: daysAgo(1),
     },
-  ] as Omit<StoredUser, 'tenantId'>[]).map((u) => ({ ...u, tenantId: t }));
+  ] as Omit<StoredUser, 'tenantId'>[]).map((u) => ({ ...u, tenantId }));
 
   const verifications = ([
     {
       id: 'ver-1',
-      tenantId: t,
       userId: 'usr-tanvi',
       studentName: 'Tanvi Deshpande',
       enrolmentNumber: 'MET-2026-MMS-0118',
@@ -354,7 +292,7 @@ function seedInitialDatabase(): ReloopDatabase {
       reviewedBy: null,
       rejectionReason: null,
       hasIdImage: true,
-      idImageFilename: demoIdFile1,
+      idImageFilename: 'demo_id_tanvi.png',
       isDemo: true,
     },
     {
@@ -370,7 +308,7 @@ function seedInitialDatabase(): ReloopDatabase {
       reviewedBy: null,
       rejectionReason: null,
       hasIdImage: true,
-      idImageFilename: demoIdFile2,
+      idImageFilename: 'demo_id_omkar.png',
       isDemo: true,
     },
     {
@@ -387,22 +325,21 @@ function seedInitialDatabase(): ReloopDatabase {
       rejectionReason:
         'ID card photo is cropped at the bottom; enrolment number MET-2026-MBA-0214 is not legible.',
       hasIdImage: true,
-      idImageFilename: demoIdFile3,
+      idImageFilename: 'demo_id_riya.png',
       isDemo: true,
     },
-  ] as Omit<StoredVerification, 'tenantId'>[]).map((v) => ({ ...v, tenantId: t }));
+  ] as Omit<StoredVerification, 'tenantId'>[]).map((v) => ({ ...v, tenantId }));
 
   const categories = ([
     { id: 'cat-1', name: 'Textbooks & Notes', slug: 'textbooks-notes', isActive: true, createdAt: daysAgo(60) },
     { id: 'cat-2', name: 'Electronics', slug: 'electronics', isActive: true, createdAt: daysAgo(60) },
     { id: 'cat-3', name: 'Hostel & Dorm', slug: 'hostel-dorm', isActive: true, createdAt: daysAgo(60) },
     { id: 'cat-4', name: 'Study Gear', slug: 'study-gear', isActive: true, createdAt: daysAgo(60) },
-  ] as Omit<Category, 'tenantId'>[]).map((c) => ({ ...c, tenantId: t }));
+  ] as Omit<Category, 'tenantId'>[]).map((c) => ({ ...c, tenantId }));
 
   const listings = ([
     {
       id: 'lst-1',
-      tenantId: t,
       code: 'RL-2026-0148',
       ownerId: 'usr-priya',
       ownerName: 'Priya Deshmukh',
@@ -740,12 +677,11 @@ function seedInitialDatabase(): ReloopDatabase {
       updatedAt: hoursAgo(2),
       approvedAt: null,
     },
-  ] as Omit<Listing, 'tenantId'>[]).map((l) => ({ ...l, tenantId: t }));
+  ] as Omit<Listing, 'tenantId'>[]).map((l) => ({ ...l, tenantId }));
 
   const requests = ([
     {
       id: 'req-accepted-1',
-      tenantId: t,
       listingId: 'lst-2',
       listingTitle: 'MBA Sem 1 Bundle',
       listingCode: 'RL-2026-0149',
@@ -864,12 +800,11 @@ function seedInitialDatabase(): ReloopDatabase {
       createdAt: hoursAgo(4),
       updatedAt: hoursAgo(4),
     },
-  ] as Omit<ListingRequest, 'tenantId'>[]).map((r) => ({ ...r, tenantId: t }));
+  ] as Omit<ListingRequest, 'tenantId'>[]).map((r) => ({ ...r, tenantId }));
 
   const handovers = ([
     {
       id: 'ho-1',
-      tenantId: t,
       code: 'HO-2026-089',
       requestId: 'req-accepted-1',
       listingId: 'lst-2',
@@ -920,7 +855,7 @@ function seedInitialDatabase(): ReloopDatabase {
       completedAt: daysAgo(5),
       updatedAt: daysAgo(5),
     },
-  ] as Omit<Handover, 'tenantId'>[]).map((h) => ({ ...h, tenantId: t }));
+  ] as Omit<Handover, 'tenantId'>[]).map((h) => ({ ...h, tenantId }));
 
   const reviews = ([
     {
@@ -940,7 +875,7 @@ function seedInitialDatabase(): ReloopDatabase {
       isDemo: true,
       createdAt: daysAgo(5),
     },
-  ] as Omit<Review, 'tenantId'>[]).map((r) => ({ ...r, tenantId: t }));
+  ] as Omit<Review, 'tenantId'>[]).map((r) => ({ ...r, tenantId }));
 
   const reports = ([
     {
@@ -959,7 +894,7 @@ function seedInitialDatabase(): ReloopDatabase {
       isDemo: true,
       createdAt: hoursAgo(7),
     },
-  ] as Omit<Report, 'tenantId'>[]).map((r) => ({ ...r, tenantId: t }));
+  ] as Omit<Report, 'tenantId'>[]).map((r) => ({ ...r, tenantId }));
 
   const notifications = ([
     {
@@ -998,7 +933,7 @@ function seedInitialDatabase(): ReloopDatabase {
       isRead: true,
       createdAt: daysAgo(1),
     },
-  ] as Omit<NotificationItem, 'tenantId'>[]).map((n) => ({ ...n, tenantId: t }));
+  ] as Omit<NotificationItem, 'tenantId'>[]).map((n) => ({ ...n, tenantId }));
 
   const auditLogs = ([
     {
@@ -1040,23 +975,18 @@ function seedInitialDatabase(): ReloopDatabase {
       reason: 'Clear item photos and accurate campus handover details.',
       timestamp: daysAgo(2),
     },
-  ] as Omit<AuditLog, 'tenantId'>[]).map((a) => ({ ...a, tenantId: t }));
+  ] as Omit<AuditLog, 'tenantId'>[]).map((a) => ({ ...a, tenantId }));
 
   return {
-    institute: {
-      id: t,
-      name: 'MET Institute of Management',
-      shortName: 'MET IOM',
-      campusZones: ['MET Canteen', 'Library Foyer', 'Hostel Block B', 'Main Atrium', 'Admin Porch'],
-    },
+    institute: { ...DEFAULT_INSTITUTE_CONFIG, id: tenantId },
     adminCredentialHash: null,
     users,
     verifications,
     categories,
     listings,
     favorites: [
-      { id: 'fav-1', tenantId: t, userId: 'usr-karan', listingId: 'lst-1', createdAt: hoursAgo(10) },
-      { id: 'fav-2', tenantId: t, userId: 'usr-karan', listingId: 'lst-2', createdAt: hoursAgo(9) },
+      { id: 'fav-1', tenantId, userId: 'usr-karan', listingId: 'lst-1', createdAt: hoursAgo(10) },
+      { id: 'fav-2', tenantId, userId: 'usr-karan', listingId: 'lst-2', createdAt: hoursAgo(9) },
     ],
     requests,
     handovers,
@@ -1066,329 +996,7 @@ function seedInitialDatabase(): ReloopDatabase {
     auditLogs,
     analyticsEvents: [],
     outbox: [],
+    revokedTokens: [],
+    idempotencyRecords: [],
   };
 }
-
-export interface TenantScopedView {
-  tenantId: string;
-  users: StoredUser[];
-  verifications: StoredVerification[];
-  categories: Category[];
-  listings: Listing[];
-  favorites: StoredFavorite[];
-  requests: ListingRequest[];
-  handovers: Handover[];
-  reviews: Review[];
-  reports: Report[];
-  notifications: NotificationItem[];
-  auditLogs: AuditLog[];
-  analyticsEvents: AnalyticsEvent[];
-  outbox: OutboxEvent[];
-}
-
-class StoreManager {
-  private db: ReloopDatabase;
-  private lockChain: Promise<void> = Promise.resolve();
-  private outboxTimer: ReturnType<typeof setInterval> | null = null;
-  private drainingOutbox = false;
-
-  constructor() {
-    ensureDirExists(DATA_DIR);
-    ensureDirExists(PRIVATE_IDS_DIR);
-    ensureDirExists(UPLOADS_DIR);
-    if (fs.existsSync(DB_PATH)) {
-      try {
-        const raw = fs.readFileSync(DB_PATH, 'utf8');
-        this.db = this.normalizeLoadedDb(JSON.parse(raw) as Partial<ReloopDatabase>);
-      } catch {
-        this.db = seedInitialDatabase();
-        this.persistSync();
-      }
-    } else {
-      this.db = seedInitialDatabase();
-      this.persistSync();
-    }
-
-    // Lightweight background outbox + reconciliation worker (Page 1 & Page 2 architecture)
-    this.outboxTimer = setInterval(() => {
-      void this.processOutboxBatch();
-    }, 15_000);
-    if (typeof this.outboxTimer.unref === 'function') {
-      this.outboxTimer.unref();
-    }
-  }
-
-  private normalizeLoadedDb(loaded: Partial<ReloopDatabase>): ReloopDatabase {
-    const fallback = seedInitialDatabase();
-    const t = loaded.institute?.id || DEFAULT_PILOT_TENANT_ID;
-    const tag = <T extends { tenantId?: string }>(arr: T[] | undefined): Array<T & { tenantId: string }> =>
-      Array.isArray(arr) ? arr.map((item) => ({ ...item, tenantId: item.tenantId || t })) : [];
-
-    return {
-      institute: loaded.institute || fallback.institute,
-      adminCredentialHash: loaded.adminCredentialHash ?? null,
-      users: tag(loaded.users),
-      verifications: tag(loaded.verifications),
-      categories: tag(loaded.categories),
-      listings: tag(loaded.listings),
-      favorites: tag(loaded.favorites),
-      requests: tag(loaded.requests),
-      handovers: tag(loaded.handovers),
-      reviews: tag(loaded.reviews),
-      reports: tag(loaded.reports),
-      notifications: tag(loaded.notifications),
-      auditLogs: tag(loaded.auditLogs),
-      analyticsEvents: tag(loaded.analyticsEvents),
-      outbox: tag(loaded.outbox),
-    };
-  }
-
-  private persistSync(): void {
-    const tmpPath = `${DB_PATH}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(this.db, null, 2), 'utf8');
-    fs.renameSync(tmpPath, DB_PATH);
-  }
-
-  public getSnapshot(): ReloopDatabase {
-    return this.db;
-  }
-
-  public forTenant(db: ReloopDatabase, tenantId: string): TenantScopedView {
-    return {
-      tenantId,
-      users: db.users.filter((u) => u.tenantId === tenantId),
-      verifications: db.verifications.filter((v) => v.tenantId === tenantId),
-      categories: db.categories.filter((c) => c.tenantId === tenantId),
-      listings: db.listings.filter((l) => l.tenantId === tenantId),
-      favorites: db.favorites.filter((f) => f.tenantId === tenantId),
-      requests: db.requests.filter((r) => r.tenantId === tenantId),
-      handovers: db.handovers.filter((h) => h.tenantId === tenantId),
-      reviews: db.reviews.filter((r) => r.tenantId === tenantId),
-      reports: db.reports.filter((r) => r.tenantId === tenantId),
-      notifications: db.notifications.filter((n) => n.tenantId === tenantId),
-      auditLogs: db.auditLogs.filter((a) => a.tenantId === tenantId),
-      analyticsEvents: db.analyticsEvents.filter((e) => e.tenantId === tenantId),
-      outbox: db.outbox.filter((o) => o.tenantId === tenantId),
-    };
-  }
-
-  public async mutate<T>(fn: (db: ReloopDatabase) => T): Promise<T> {
-    const run = this.lockChain.then(() => {
-      const result = fn(this.db);
-      this.persistSync();
-      return result;
-    });
-    this.lockChain = run.then(
-      () => undefined,
-      () => undefined
-    );
-    const out = await run;
-    if (this.db.outbox.some((o) => o.status === 'Pending')) {
-      setImmediate(() => {
-        void this.processOutboxBatch();
-      });
-    }
-    return out;
-  }
-
-  public async processOutboxBatch(): Promise<number> {
-    if (this.drainingOutbox) return 0;
-    if (!this.db.outbox.some((o) => o.status === 'Pending')) return 0;
-    this.drainingOutbox = true;
-    try {
-      return await this.mutate((db) => {
-        let processed = 0;
-        const nowIso = new Date().toISOString();
-        for (const evt of db.outbox) {
-          if (evt.status !== 'Pending') continue;
-          try {
-            if (evt.eventType === 'deliver_notification') {
-              const exists = db.notifications.some(
-                (n) =>
-                  n.tenantId === evt.tenantId &&
-                  n.userId === evt.payload.userId &&
-                  n.eventKey === evt.eventKey
-              );
-              if (!exists) {
-                db.notifications.unshift({
-                  id: `not-${crypto.randomUUID().slice(0, 8)}`,
-                  tenantId: evt.tenantId,
-                  userId: evt.payload.userId,
-                  eventKey: evt.eventKey,
-                  type: evt.payload.type,
-                  title: evt.payload.title,
-                  body: evt.payload.body,
-                  linkTab: evt.payload.linkTab,
-                  linkId: evt.payload.linkId,
-                  isRead: false,
-                  createdAt: nowIso,
-                });
-              }
-            }
-            evt.status = 'Processed';
-            evt.processedAt = nowIso;
-            evt.attempts += 1;
-            processed += 1;
-          } catch (err) {
-            evt.attempts += 1;
-            evt.lastError = err instanceof Error ? err.message : 'Outbox delivery error';
-            if (evt.attempts >= 3) {
-              evt.status = 'DeadLetter';
-            }
-          }
-        }
-        // Keep bounded outbox history (latest 400 processed events)
-        if (db.outbox.length > 400) {
-          const pendingOrDead = db.outbox.filter((o) => o.status !== 'Processed');
-          const recentProcessed = db.outbox.filter((o) => o.status === 'Processed').slice(0, 300);
-          db.outbox = [...pendingOrDead, ...recentProcessed];
-        }
-        return processed;
-      });
-    } finally {
-      this.drainingOutbox = false;
-    }
-  }
-
-  public toPublicUser(user: StoredUser): PublicUser {
-    const completedHandoversCount = this.db.handovers.filter(
-      (h) =>
-        h.tenantId === user.tenantId &&
-        h.status === 'Completed' &&
-        (h.buyerId === user.id || h.sellerId === user.id)
-    ).length;
-    const userReviews = this.db.reviews.filter(
-      (r) => r.tenantId === user.tenantId && !r.isHidden && r.targetUserId === user.id
-    );
-    const averageRating =
-      userReviews.length > 0
-        ? Number((userReviews.reduce((acc, r) => acc + r.rating, 0) / userReviews.length).toFixed(1))
-        : 5.0;
-
-    return {
-      id: user.id,
-      tenantId: user.tenantId,
-      fullName: user.fullName,
-      enrolmentNumber: user.enrolmentNumber,
-      email: user.email,
-      programBatch: user.programBatch,
-      role: user.role,
-      verificationStatus: user.verificationStatus,
-      isBlocked: user.isBlocked,
-      blockReason: user.blockReason,
-      preferredSpot: user.preferredSpot,
-      bio: user.bio,
-      completedHandoversCount,
-      averageRating,
-      reviewsCount: userReviews.length,
-      isDemo: user.isDemo,
-      createdAt: user.createdAt,
-    };
-  }
-
-  public addNotification(
-    db: ReloopDatabase,
-    input: {
-      tenantId?: string;
-      userId: string;
-      eventKey: string;
-      type: NotificationItem['type'];
-      title: string;
-      body: string;
-      linkTab: string;
-      linkId?: string | null;
-    }
-  ): void {
-    const tenantId = input.tenantId || db.institute.id || DEFAULT_PILOT_TENANT_ID;
-    // Idempotent duplicate suppression across both delivered notifications & pending outbox (FR-NOT-03 + Outbox pattern)
-    const alreadyDelivered = db.notifications.some(
-      (n) => n.tenantId === tenantId && n.userId === input.userId && n.eventKey === input.eventKey
-    );
-    const alreadyQueued = db.outbox.some(
-      (o) =>
-        o.tenantId === tenantId &&
-        o.payload.userId === input.userId &&
-        o.eventKey === input.eventKey &&
-        o.status !== 'DeadLetter'
-    );
-    if (alreadyDelivered || alreadyQueued) return;
-
-    db.outbox.unshift({
-      id: `out-${crypto.randomUUID().slice(0, 8)}`,
-      tenantId,
-      eventType: 'deliver_notification',
-      eventKey: input.eventKey,
-      payload: {
-        userId: input.userId,
-        type: input.type,
-        title: input.title,
-        body: input.body,
-        linkTab: input.linkTab,
-        linkId: input.linkId ?? null,
-      },
-      status: 'Pending',
-      attempts: 0,
-      lastError: null,
-      createdAt: new Date().toISOString(),
-      processedAt: null,
-    });
-  }
-
-  public addAudit(
-    db: ReloopDatabase,
-    input: {
-      tenantId?: string;
-      requestId?: string | null;
-      actorId: string;
-      actorName: string;
-      actorRole: string;
-      action: string;
-      targetType: string;
-      targetId: string;
-      previousState?: string | null;
-      newState?: string | null;
-      reason?: string | null;
-    }
-  ): void {
-    const tenantId = input.tenantId || db.institute.id || DEFAULT_PILOT_TENANT_ID;
-    db.auditLogs.unshift({
-      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
-      tenantId,
-      requestId: input.requestId ?? null,
-      actorId: input.actorId,
-      actorName: input.actorName,
-      actorRole: input.actorRole,
-      action: input.action,
-      targetType: input.targetType,
-      targetId: input.targetId,
-      previousState: input.previousState ?? null,
-      newState: input.newState ?? null,
-      reason: input.reason ?? null,
-      timestamp: new Date().toISOString(),
-    });
-  }
-
-  public trackEvent(
-    db: ReloopDatabase,
-    eventName: string,
-    userId: string | null,
-    properties: Record<string, string | number | boolean | null>,
-    isDemo = false,
-    tenantId = db.institute.id || DEFAULT_PILOT_TENANT_ID
-  ): void {
-    db.analyticsEvents.unshift({
-      id: `evt-${crypto.randomUUID().slice(0, 8)}`,
-      tenantId,
-      eventName,
-      userId,
-      properties,
-      isDemo,
-      timestamp: new Date().toISOString(),
-    });
-    if (db.analyticsEvents.length > 500) {
-      db.analyticsEvents.length = 500;
-    }
-  }
-}
-
-export const store = new StoreManager();

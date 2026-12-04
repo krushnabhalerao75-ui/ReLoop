@@ -1,29 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import dotenv from 'dotenv';
 import express from 'express';
-import { createApiRouter } from './server/routes.ts';
-import {
-  securityHeadersMiddleware,
-  trustedTenantAndObservabilityMiddleware,
-} from './server/security.ts';
-
-dotenv.config();
-
-const PORT = 3000;
-const isProd = process.env.NODE_ENV === 'production';
+import { createExpressApp } from './server/app.ts';
+import { env } from './server/config/env.ts';
+import { logger } from './server/config/logger.ts';
+import { startOutboxWorker, stopOutboxWorker } from './server/jobs/outboxWorker.ts';
+import { initRepository } from './server/repositories/index.ts';
 
 async function startServer() {
-  const app = express();
-  app.disable('x-powered-by');
-  app.set('trust proxy', true);
-  app.use(securityHeadersMiddleware);
-  app.use(express.json({ limit: '8mb' }));
-  app.use(trustedTenantAndObservabilityMiddleware);
+  const repo = await initRepository();
+  startOutboxWorker(15_000);
 
-  app.use('/api', createApiRouter());
+  const app = createExpressApp();
 
-  if (!isProd) {
+  if (env.nodeEnv !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -43,12 +33,29 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ReLoop server listening on http://0.0.0.0:${PORT}`);
+  const server = app.listen(env.port, '0.0.0.0', () => {
+    logger.info('server_started', {
+      port: env.port,
+      nodeEnv: env.nodeEnv,
+      tenantId: env.activeTenantId,
+      dbDriver: repo.getDriver(),
+    });
   });
+
+  const shutdown = async () => {
+    stopOutboxWorker();
+    server.close(async () => {
+      await repo.close();
+      process.exit(0);
+    });
+  };
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start ReLoop server:', err);
+  logger.error('server_start_failed', {
+    error: err instanceof Error ? err.message : String(err),
+  });
   process.exit(1);
 });
