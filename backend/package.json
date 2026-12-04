@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx src/server.ts",
+    "build": "tsc --noEmit",
     "start": "tsx src/server.ts",
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/**/*.test.ts"
