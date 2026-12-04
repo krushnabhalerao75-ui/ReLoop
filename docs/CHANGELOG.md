@@ -11,5 +11,6 @@
 
 ### Changed
 - Extracted backend into a standalone `backend/` package (`backend/src/`, `backend/tests/`, `backend/package.json`, `backend/tsconfig.json`, `backend/.env.example`, `backend/.gitignore`, `backend/README.md`) and configured Vite `/api` proxy in `vite.config.ts`.
+- Added root `vercel.json` rewriting `/api/:path*` to the live Render backend (`https://reloop-2.onrender.com/api/:path*`).
 - Gated demo persona quick-login behind `ALLOW_DEMO_AUTH` (disabled by default in production).
 - Updated root `package.json`, `tsconfig.json`, and `README.md`.

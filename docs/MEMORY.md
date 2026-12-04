@@ -47,4 +47,5 @@
 - `backend/src/repositories/jsonStore.ts` — JSON file persistence with mutex lock
 - `backend/src/jobs/outboxWorker.ts` — Async idempotent in-app notification worker
 - `vite.config.ts` — Frontend dev server with `/api` proxy to `http://localhost:3000`
+- `vercel.json` — Vercel edge rewrite `/api/:path*` → `https://reloop-2.onrender.com/api/:path*`
 - `docs/API_CONTRACT.md` — Full `/api/*` endpoint specification
