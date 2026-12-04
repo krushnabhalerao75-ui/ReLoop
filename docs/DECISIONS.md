@@ -1,10 +1,10 @@
 # ReLoop — Architecture Decision Log
 
 ## DEC-001
-- **Decision**: Keep a single-package modular monolith (`server.ts` + `server/`) and preserve `/api/*` route paths instead of migrating to `/api/v1/*` or splitting into `backend/package.json`.
-- **Why**: The existing AI Studio React frontend (`src/lib/api.ts`, `src/pages/*`) calls `/api/*` directly, `package.json` runs `tsx server.ts`, and the Architecture PDF explicitly specifies one deployable Node.js/Express modular monolith.
-- **Alternatives considered**: Moving backend to `/backend` with `/api/v1/` prefix and rewriting all frontend API calls.
-- **Impact**: Zero frontend breakage while refactoring backend internals into clean layered modules (`config`, `models`, `repositories`, `services`, `controllers`, `routes`, `validators`, `middlewares`, `jobs`).
+- **Decision**: Organize the backend as a self-contained `backend/` package (`backend/src/`, `backend/tests/`, `backend/package.json`) while preserving `/api/*` route paths instead of migrating to `/api/v1/*`.
+- **Why**: Separates backend dependencies, TypeScript config, and runtime cleanly from the Vite frontend (`src/`), while Vite's `/api` proxy (`vite.config.ts`) and preserved `/api/*` routes keep `src/lib/api.ts` 100% compatible without rewriting frontend API calls.
+- **Alternatives considered**: Keeping backend mixed into root `package.json` or changing all frontend routes to `/api/v1/*`.
+- **Impact**: Clean separation of frontend and backend packages with zero frontend breakage; `backend/` can be built, tested, and deployed independently.
 - **Date**: 2026-12-04
 
 ## DEC-002

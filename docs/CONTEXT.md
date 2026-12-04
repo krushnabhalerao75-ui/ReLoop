@@ -24,9 +24,9 @@ Verified, single-college campus marketplace enabling students to discover approv
 
 ## Technology Stack
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4 (`src/`)
-- **Backend**: Node.js, Express.js, TypeScript (`server.ts`, `server/`)
-- **Database**: MongoDB (via Mongoose) with shared-schema `tenantId` isolation; local JSON store adapter (`data/reloop-db.json`) supported when `MONGODB_URI` is unset in local dev/test
-- **Storage**: Local managed directories (`data/uploads` for listing media, `data/private-ids` for private student ID evidence) behind controlled API routes
+- **Backend**: Node.js, Express.js, TypeScript (`backend/src/`)
+- **Database**: MongoDB (via Mongoose) with shared-schema `tenantId` isolation; local JSON store adapter (`backend/data/reloop-db.json`) supported when `MONGODB_URI` is unset in local dev/test
+- **Storage**: Local managed directories (`backend/data/uploads` for listing media, `backend/data/private-ids` for private student ID evidence) behind controlled API routes
 
 ## Backend Architecture
 Modular monolith following:

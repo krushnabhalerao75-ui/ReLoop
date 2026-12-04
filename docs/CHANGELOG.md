@@ -10,6 +10,6 @@
 - Added unit and integration test suites in `tests/unit/security.test.ts` and `tests/integration/api.test.ts` (13 passing tests covering auth, RBAC, verification, bundles/exchange, concurrent one-buyer accept, dual confirmation, review gating, favorites, reports, admin moderation, and error handling) and verified live server startup.
 
 ### Changed
-- Refactored monolithic `server/routes.ts`, `server/store.ts`, and `server/security.ts` into clean modular layers without breaking existing `/api/*` frontend contracts.
+- Extracted backend into a standalone `backend/` package (`backend/src/`, `backend/tests/`, `backend/package.json`, `backend/tsconfig.json`, `backend/.env.example`, `backend/.gitignore`, `backend/README.md`) and configured Vite `/api` proxy in `vite.config.ts`.
 - Gated demo persona quick-login behind `ALLOW_DEMO_AUTH` (disabled by default in production).
-- Updated `.env.example`, `package.json`, and `README.md`.
+- Updated root `package.json`, `tsconfig.json`, and `README.md`.

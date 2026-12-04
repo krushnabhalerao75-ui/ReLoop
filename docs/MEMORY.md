@@ -1,9 +1,9 @@
 # PROJECT MEMORY
 
 ## Current State
-- **Backend status**: Complete and verified (`npm run lint`, `npm run build`, `npm test` all pass; live `tsx server.ts` serves `/api/health` and Vite SPA `200`).
-- **Current module**: All MVP P0 & P1 modules completed.
-- **Current implementation phase**: Phase 1 — MVP Backend Ready (pending `MONGODB_URI` connection test against live MongoDB cluster).
+- **Backend status**: Moved into standalone `backend/` package (`backend/src/`, `backend/tests/`, `backend/package.json`), with Vite `/api` proxy configured at root.
+- **Current module**: Separate `backend/` folder structure & verification.
+- **Current implementation phase**: Phase 1 — MVP Backend Ready (pending `MONGODB_URI` runtime check against live MongoDB cluster).
 
 ## Completed
 - `/docs` AI Context System (14 core docs + `MEMORY.md`)
@@ -38,12 +38,13 @@
 - Finalize `MEMORY.md`, `TODO.md`, and `CHANGELOG.md`.
 
 ## Important Files
-- `server.ts` — Server bootstrap, Vite dev / static `dist/` serving, graceful shutdown
-- `server/app.ts` — Express app assembly (`helmet`, `cors`, `json`, `requestContext`, `/api`, `errorHandler`)
-- `server/config/env.ts` — Environment validation & `activeTenantId` resolution
-- `server/middlewares/auth.ts` — Bearer token verification, revocation check, role/verified/block guards
-- `server/repositories/index.ts` — Active repository selector (`MongoReloopRepository` vs `JsonReloopRepository`)
-- `server/repositories/mongoStore.ts` — MongoDB persistence & atomic conditional updates
-- `server/repositories/jsonStore.ts` — JSON file persistence with mutex lock
-- `server/jobs/outboxWorker.ts` — Async idempotent in-app notification worker
+- `backend/src/server.ts` — Standalone Express backend entrypoint and graceful shutdown
+- `backend/src/app.ts` — Express app assembly (`helmet`, `cors`, `json`, `requestContext`, `/api`, `errorHandler`)
+- `backend/src/config/env.ts` — Environment validation & `activeTenantId` resolution
+- `backend/src/middlewares/auth.ts` — Bearer token verification, revocation check, role/verified/block guards
+- `backend/src/repositories/index.ts` — Active repository selector (`MongoReloopRepository` vs `JsonReloopRepository`)
+- `backend/src/repositories/mongoStore.ts` — MongoDB persistence & atomic conditional updates
+- `backend/src/repositories/jsonStore.ts` — JSON file persistence with mutex lock
+- `backend/src/jobs/outboxWorker.ts` — Async idempotent in-app notification worker
+- `vite.config.ts` — Frontend dev server with `/api` proxy to `http://localhost:3000`
 - `docs/API_CONTRACT.md` — Full `/api/*` endpoint specification
